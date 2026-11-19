@@ -1,0 +1,31 @@
+# Same container as docker-compose.yaml, but draws RViz on the VNC desktop from docker/vnc.
+name: dit-fleet-exam
+services:
+  fleet-exam:
+    build: .
+    image: dit-fleet-exam:humble
+    container_name: dit-fleet-exam
+    command: /bin/bash
+    tty: true
+    stdin_open: true
+    network_mode: host
+    ipc: host
+    stop_grace_period: 1s
+
+    volumes:
+      - ../..:/home/user/dit-fleet-exam-ws
+      - ros_x11:/tmp/.X11-unix
+
+    working_dir: /home/user/dit-fleet-exam-ws
+
+    environment:
+      - DISPLAY=:1
+      - QT_X11_NO_MITSHM=1
+      - RCUTILS_COLORIZED_OUTPUT=1
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42}
+
+volumes:
+  ros_x11:
+    external: true
+    name: ros_x11

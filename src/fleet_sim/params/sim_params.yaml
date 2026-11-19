@@ -1,0 +1,9 @@
+# Provided simulator parameters. Scenario-specific values (map, jobs, faults) live in scenarios/.
+fleet_sim:
+  ros__parameters:
+    sim_rate_hz: 50.0       # world steps per sim second
+    # real_time_factor is a launch argument of world_launch.py
+    status_rate_hz: 5.0
+    odom_rate_hz: 20.0
+    marker_rate_hz: 10.0
+    publish_events: true

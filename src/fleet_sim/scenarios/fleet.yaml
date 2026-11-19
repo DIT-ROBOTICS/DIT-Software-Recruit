@@ -1,0 +1,108 @@
+# Nominal fleet scenario: 3 robots, jobs every ~12 s, no faults.
+#
+#   y
+#   4 |   P1     D1                   P3     D3
+#     |   |      |                    |      |
+#   3 |  H3--L5-----L6======T1=======R5-----R6--CH
+#     |      |      |                 |      |
+#   2 |  H2--L3-----L4----DR----R3----R4--D2
+#     |      |      |                 |      |
+#   1 |  H1--L1-----L2                R1-----R2--P2
+#     |              \                /
+#   0 |               C1----------C2
+#     +---------------------------------------------- x
+#     0      1      2      3      4      5      6
+#
+#   Single-lane: the doorway (L4-DR-R3), the corridor (L2-C1-C2-R1) and every
+#   station stub (homes, pickups, dropoffs, charger). Everything else is two-lane.
+
+format_version: 1
+name: fleet
+seed: 2026
+duration_s: 600
+
+map:
+  bounds: {x: [0.0, 6.0], y: [0.0, 4.0]}
+  nodes:
+    # left room
+    - {id: L1, kind: waypoint, x: 1.0, y: 1.0}
+    - {id: L2, kind: waypoint, x: 2.0, y: 1.0}
+    - {id: L3, kind: waypoint, x: 1.0, y: 2.0}
+    - {id: L4, kind: waypoint, x: 2.0, y: 2.0}
+    - {id: L5, kind: waypoint, x: 1.0, y: 3.0}
+    - {id: L6, kind: waypoint, x: 2.0, y: 3.0}
+    - {id: H1, kind: home,     x: 0.3, y: 1.0}
+    - {id: H2, kind: home,     x: 0.3, y: 2.0}
+    - {id: H3, kind: home,     x: 0.3, y: 3.0}
+    - {id: P1, kind: pickup,   x: 1.0, y: 3.7}
+    - {id: D1, kind: dropoff,  x: 2.0, y: 3.7}
+    # right room
+    - {id: R1, kind: waypoint, x: 4.0, y: 1.0}
+    - {id: R2, kind: waypoint, x: 5.0, y: 1.0}
+    - {id: R3, kind: waypoint, x: 4.0, y: 2.0}
+    - {id: R4, kind: waypoint, x: 5.0, y: 2.0}
+    - {id: R5, kind: waypoint, x: 4.0, y: 3.0}
+    - {id: R6, kind: waypoint, x: 5.0, y: 3.0}
+    - {id: P2, kind: pickup,   x: 5.7, y: 1.0}
+    - {id: D2, kind: dropoff,  x: 5.7, y: 2.0}
+    - {id: CH, kind: charger,  x: 5.7, y: 3.0}
+    - {id: P3, kind: pickup,   x: 4.0, y: 3.7}
+    - {id: D3, kind: dropoff,  x: 5.0, y: 3.7}
+    # between the rooms
+    - {id: DR, kind: waypoint, x: 3.0, y: 2.0}
+    - {id: C1, kind: waypoint, x: 2.6, y: 0.4}
+    - {id: C2, kind: waypoint, x: 3.4, y: 0.4}
+    - {id: T1, kind: waypoint, x: 3.0, y: 3.2}
+  edges:
+    # left room grid
+    - {a: L1, b: L2}
+    - {a: L3, b: L4}
+    - {a: L5, b: L6}
+    - {a: L1, b: L3}
+    - {a: L3, b: L5}
+    - {a: L2, b: L4}
+    - {a: L4, b: L6}
+    # right room grid
+    - {a: R1, b: R2}
+    - {a: R3, b: R4}
+    - {a: R5, b: R6}
+    - {a: R1, b: R3}
+    - {a: R3, b: R5}
+    - {a: R2, b: R4}
+    - {a: R4, b: R6}
+    # station stubs: one robot at a time
+    - {a: H1, b: L1, single_lane: true}
+    - {a: H2, b: L3, single_lane: true}
+    - {a: H3, b: L5, single_lane: true}
+    - {a: P1, b: L5, single_lane: true}
+    - {a: D1, b: L6, single_lane: true}
+    - {a: P2, b: R2, single_lane: true}
+    - {a: D2, b: R4, single_lane: true}
+    - {a: CH, b: R6, single_lane: true}
+    - {a: P3, b: R5, single_lane: true}
+    - {a: D3, b: R6, single_lane: true}
+    # doorway
+    - {a: L4, b: DR, single_lane: true}
+    - {a: DR, b: R3, single_lane: true}
+    # bottom corridor
+    - {a: L2, b: C1, single_lane: true}
+    - {a: C1, b: C2, single_lane: true}
+    - {a: C2, b: R1, single_lane: true}
+    # top aisle
+    - {a: L6, b: T1}
+    - {a: T1, b: R5}
+
+robots:
+  - {name: robot_1, home: H1, battery: 1.0}
+  - {name: robot_2, home: H2, battery: 0.6}
+  - {name: robot_3, home: H3, battery: 0.35}
+
+cargo:
+  load:   {min_s: 1.5, max_s: 2.5, fail_prob: 0.0}
+  unload: {min_s: 1.5, max_s: 2.5, fail_prob: 0.0}
+
+jobs:
+  generator:
+    mean_interval_s: 12.0
+    urgent_prob: 0.15
+    deadline_s: 180.0

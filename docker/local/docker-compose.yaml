@@ -1,0 +1,27 @@
+name: dit-fleet-exam
+
+services:
+  fleet-exam:
+    build: .
+    image: dit-fleet-exam:humble
+    container_name: dit-fleet-exam
+    command: /bin/bash
+    tty: true
+    stdin_open: true
+    network_mode: host
+    ipc: host
+    stop_grace_period: 1s
+
+    # mount the exam workspace (candidate/ is the workspace root)
+    volumes:
+      - ../..:/home/user/dit-fleet-exam-ws
+      - /tmp/.X11-unix:/tmp/.X11-unix
+
+    working_dir: /home/user/dit-fleet-exam-ws
+
+    environment:
+      - DISPLAY=${DISPLAY:-:0}
+      - QT_X11_NO_MITSHM=1
+      - RCUTILS_COLORIZED_OUTPUT=1
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
+      - ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-42}  # ! pick your own ID on shared networks (see README)

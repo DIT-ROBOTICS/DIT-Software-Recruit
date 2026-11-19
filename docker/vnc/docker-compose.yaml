@@ -1,0 +1,24 @@
+name: dit-fleet-vnc
+
+services:
+  fleet-vnc:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: dit-fleet-exam:vnc
+    container_name: dit-fleet-vnc
+    hostname: fleet-vnc
+    ports:
+      - "5901:5901"
+    environment:
+      - VNC_PASSWORD=ros
+      - DISPLAY=:1
+    volumes:
+      - ros_x11:/tmp/.X11-unix   # X socket shared with docker/local/docker-compose.vnc.yaml
+    stdin_open: true
+    tty: true
+
+volumes:
+  ros_x11:
+    external: true
+    name: ros_x11

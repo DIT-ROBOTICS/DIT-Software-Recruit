@@ -1,0 +1,5 @@
+# /<robot>/load and /<robot>/unload. Takes several seconds and can fail.
+string job_id
+---
+bool success
+string message

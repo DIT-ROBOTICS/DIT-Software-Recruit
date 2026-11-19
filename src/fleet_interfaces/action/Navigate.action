@@ -1,0 +1,11 @@
+# /<robot>/navigate
+# path[0] must be the node the robot stands at; consecutive nodes must share an open edge.
+# On cancel the robot finishes its current edge and stops at the next node.
+string[] path
+---
+bool success
+string message
+string final_node
+---
+uint32 next_index          # index in path of the node being driven to
+float32 distance_remaining # meters to path[-1]
