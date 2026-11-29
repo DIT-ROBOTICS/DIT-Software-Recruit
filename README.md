@@ -2,6 +2,10 @@
 
 Read [`EXAM_SPEC.md`](EXAM_SPEC.md) first.
 
+**Start here:** click **Use this template → Create a new repository** on this page (do not
+fork: forks are public), then clone your new repository. We grade the last commit on its `main`
+branch at the deadline (EXAM_SPEC §5.5).
+
 ## Layout
 
 This directory is a colcon workspace: build from here.

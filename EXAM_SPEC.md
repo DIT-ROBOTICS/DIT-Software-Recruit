@@ -271,10 +271,17 @@ changes and startup order. **Design for robustness, not for the sample scenarios
 
 ### 5.5 How to submit
 
-Put your whole workspace in a **public GitHub repository** and submit its URL, with your CV,
-through this form: **【TODO staff: Google Form link】**. The repository may stay private while you
-work, but it must be public by 2027/01/08 23:59 (Taiwan time); we clone it right after the
-deadline. Upload your CV in the form only, not in the repository: the repository is public.
+1. **Create your repository from ours:** on the exam repository's GitHub page, click **Use this
+   template → Create a new repository**. Do not fork it: a fork is public from the start and
+   listed on our page, so others can see your work. Your new repository may stay **private**
+   while you work.
+2. Work in it, and commit and push often.
+3. **By 2027/01/08 23:59 (Taiwan time)**, make the repository **public** and submit its URL, with
+   your CV, through this form: **<https://forms.gle/U3vB8s4gok1i6oKc9>**.
+
+We clone your repository right after the deadline and grade **the last commit on the `main`
+branch** at that moment. Other branches are ignored, so merge your work into `main`. Upload your
+CV in the form only, not in the repository: the repository is public.
 
 ## 6. Part B: Live session (60 min, agent allowed)
 
@@ -508,7 +515,11 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 ### 5.5 繳交方式
 
-把整個 workspace 放在一個**公開的 GitHub repository**，並透過這份表單繳交它的網址與你的履歷：**【TODO staff: Google Form 連結】**。作業期間 repository 可以先設為私人，但必須在 2027/01/08 23:59（台灣時間）前改為公開；截止後我們會立刻 clone。履歷只上傳到表單，不要放進 repository：repository 是公開的。
+1. **從我們的 repository 建立你自己的 repository：** 在考題 repository 的 GitHub 頁面點 **Use this template → Create a new repository**。不要用 fork：fork 一開始就是公開的，而且會列在我們的頁面上，別人看得到你的作業。作業期間你的新 repository 可以設為**私人**。
+2. 在裡面作答，經常 commit 並 push。
+3. **在 2027/01/08 23:59（台灣時間）前**，把 repository 改為**公開**，並透過這份表單繳交它的網址與你的履歷：**<https://forms.gle/U3vB8s4gok1i6oKc9>**。
+
+截止後我們會立刻 clone 你的 repository，並以當下 **`main` 分支的最後一個 commit** 評分。其他分支不會看，請把作業合併進 `main`。履歷只上傳到表單，不要放進 repository：repository 是公開的。
 
 ## 6. B 部分：現場考試（60 分鐘，可使用 agent）
 
