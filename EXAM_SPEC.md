@@ -238,7 +238,9 @@ changes and startup order. **Design for robustness, not for the sample scenarios
 
 1. **`rosbag/`**: a rosbag2 recording of one complete nominal fleet run that includes **at least
    one coordinator kill**. Record `/fleet/events`, `/jobs`, `/jobs/done`, every
-   `/robot_*/status` and your own coordination topics.
+   `/robot_*/status` and your own coordination topics. Nothing in the scenario kills the
+   coordinator for you: kill it yourself during the run, for example
+   `pkill -9 -f <your coordinator executable>` in a second terminal, and note when you did.
 2. **`verify.py`**: a script **you write** that reads your bag and **prints numerical
    pass/fail** for: collisions (count), longest interval without progress while jobs were open
    (deadlock), jobs delivered per minute, lowest battery seen, and recovery time after each
@@ -492,7 +494,7 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 ### 5.2 `evidence/`
 
-1. **`rosbag/`**：一次完整 nominal 車隊執行的 rosbag2 錄製檔，其中**至少包含一次協調器被 kill**。錄製 `/fleet/events`、`/jobs`、`/jobs/done`、每個 `/robot_*/status` 以及你自己的協調用 topic。
+1. **`rosbag/`**：一次完整 nominal 車隊執行的 rosbag2 錄製檔，其中**至少包含一次協調器被 kill**。錄製 `/fleet/events`、`/jobs`、`/jobs/done`、每個 `/robot_*/status` 以及你自己的協調用 topic。情境檔不會幫你 kill 協調器：請在執行期間自己 kill 它，例如在另一個 terminal 執行 `pkill -9 -f <你的協調器執行檔名稱>`，並記下 kill 的時間。
 2. **`verify.py`**：**由你自己撰寫**的程式，讀取你的 bag，並針對以下項目**印出數值化的 pass/fail**：碰撞（次數）、有未完成工作時最長的無進展時間（死結）、每分鐘送達的工作數、觀察到的最低電量，以及每次協調器被 kill 後的恢復時間。只有圖不算佐證。它怎麼寫、pass/fail 的門檻設在哪裡，都由你決定；請說明門檻為什麼合理。**進展**指一次成功的 `load` 或 `unload`。
 
    **恢復時間**是協調器被 kill 後，車隊沒有可用協調器的時間：大致是從舊協調器最後一次有反應，到新協調器第一次對機器人下指令。模擬器的 topic 看不到這兩個時間點，所以你的 bag 裡需要有你自己的佐證。怎麼做由你決定。一個簡單的做法：一個 heartbeat topic（kill 會顯示成一段空白），加上協調器每下一個指令就發一則訊息。請說明你量的是什麼，以及為什麼它能公平地代表恢復時間。
