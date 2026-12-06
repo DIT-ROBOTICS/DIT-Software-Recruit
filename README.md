@@ -17,7 +17,7 @@ docker/
 src/
   fleet_interfaces/   provided messages, services, actions   (do not modify)
   fleet_sim/          provided simulator, driver, RViz config (do not modify)
-  <your packages>     your work goes here (suggested name: <something>_run)
+  fleet_coordinator/  the coordinator's starting code: your work goes here (EXAM_SPEC §4.2)
 evidence/        rosbag/, plots/, verify.py (you write all of it)
 ```
 
@@ -35,6 +35,7 @@ docker exec -it dit-fleet-exam bash
 build                         # alias: colcon build --symlink-install, then source
 world                         # alias: ros2 launch fleet_sim world_launch.py (nominal fleet, RViz)
 ros2 launch fleet_sim world_launch.py rviz:=false   # headless
+ros2 launch fleet_coordinator exam_launch.py         # world + your coordinator
 ```
 
 ### Displaying RViz

@@ -1,0 +1,9 @@
+# Coordinator parameters. Every parameter the coordinator declares must be here (graders compare
+# `ros2 param dump` with this file). Add yours here AND in Coordinator.__init__.
+coordinator:
+  ros__parameters:
+    tick_period_s: 0.2          # how often the decision loop runs
+    status_timeout_s: 1.5       # a robot whose status is older than this is not commanded
+                                # (healthy robots publish every 0.2 s)
+    heartbeat_period_s: 0.5     # /coordinator/heartbeat, evidence for recovery time
+    state_dir: /tmp/fleet_coordinator   # where the state file lives (survives a kill)

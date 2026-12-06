@@ -9,28 +9,32 @@ single charging dock. Each robot can drive itself from node to node, but nobody 
 goes first. Robots meet head-on in corridors, queue forever at the door, and run flat while
 waiting for the charger.
 
-Your job is to build the **fleet coordination system**: the nodes that hand out jobs, decide who
-may use which part of the map, and keep the fleet working when things fail.
+Your job is to finish the **fleet coordinator**: the node that hands out jobs, decides who may
+use which part of the map, and keeps the fleet working when things fail. We give you its starting
+code and the big design decisions. You fill in the rest, find what is wrong in the code we gave
+you, and explain how all of it works.
 
 ## 1. Rules
 
 1. **Coding agents are allowed** (Claude Code, Copilot, Cursor, Codex, anything).
-   We are not testing whether you can type ROS 2 code. We are testing whether you can
-   **design, verify, debug and defend** a robotics system.
+   We are not testing whether you can type ROS 2 code. We are testing whether you
+   **understand** the ROS 2 code you hand in, can **verify** and **debug** it, and can
+   **explain** it.
 2. **You are responsible for every line you submit.** In the interview we will ask "why" about
    any part of it.
 3. **Hand in your agent transcript for Part B** (§6). Part A needs no transcript: `REPORT.md`
    (§5.3) covers how you worked with your agent.
 4. **Do not modify `fleet_sim` or `fleet_interfaces`.** We replace them with our own copies when
-   grading. Put your work in your own package(s).
+   grading. Your work goes in `fleet_coordinator` (§4.2); add packages of your own if you need them.
 5. Environment: **ROS 2 Humble** with **Cyclone DDS** (`rmw_cyclonedds_cpp`), via
-   `docker/local` (see `README.md`). We evaluate with the same setup. Python or C++, your choice.
+   `docker/local` (see `README.md`). We evaluate with the same setup. The starting code is
+   Python. You may port your coordinator to C++ under the conditions in §4.2.
 
 ## 2. Exam structure
 
 | Part | Format | Time | Weight |
 |---|---|---|---|
-| A | Take-home: system + design document + evidence, handed in with your CV | 2026/11/30 to 2027/01/08 23:59 (Taiwan time) | 35% |
+| A | Take-home: complete and fix the provided coordinator, with a design document and evidence, handed in with your CV | 2026/12/07 to 2027/01/08 23:59 (Taiwan time) | 35% |
 | B | Live debugging session, everyone at the same time (agent allowed) | 60 min | 30% |
 | C | Design defense and interview | 25 min | 35% |
 
@@ -167,9 +171,10 @@ may be absent during evaluation.
 
 ### 4.1 Contract (your submission must follow this)
 
-- **One command starts everything:** `ros2 launch <your_package> exam_launch.py`. It must include
-  `fleet_sim/launch/world_launch.py` and **forward the `scenario` argument** to it (default: the
-  provided nominal scenario). We launch your system with our own hidden scenarios this way.
+- **One command starts everything:** `ros2 launch fleet_coordinator exam_launch.py`. It must
+  include `fleet_sim/launch/world_launch.py` and **forward the `scenario` argument** to it
+  (default: the provided nominal scenario). The provided launch file does this; keep it that way.
+  We launch your system with our own hidden scenarios this way.
 - The coordinator runs as a node named **`/coordinator`**, in its **own process**. During
   evaluation **we will kill that process (SIGKILL) at arbitrary times.** Your system must recover
   on its own.
@@ -182,13 +187,64 @@ may be absent during evaluation.
 - All tunable parameters live in YAML files that are actually loaded. We check this by comparing
   your nodes' parameters (`ros2 param dump`) with your YAML files.
 
-### 4.2 Task 1: One robot
+### 4.2 Your starting point: `fleet_coordinator`
+
+`src/fleet_coordinator` is the start of the coordinator. It builds and launches, but it does not
+deliver anything yet. It gives you:
+
+| File | What it holds |
+|---|---|
+| `launch/exam_launch.py` | The one command: the world, plus the coordinator in its own process, restarted after a kill |
+| `params/coordinator.yaml` | The coordinator's parameters, loaded by the launch file |
+| `fleet_coordinator/robot.py` | `RobotHandle`: one robot's status and odom, and its `navigate`, `load` and `unload` calls |
+| `fleet_coordinator/coordinator.py` | The node: map, jobs, reservation bookkeeping, the decision loop, a heartbeat and a command log for your evidence, the state file. The `TODO`s are yours |
+| `fleet_coordinator/graph.py` | The map as a graph, with shortest paths that avoid blocked nodes |
+| `fleet_coordinator/state.py` | Writes and reads the state file safely (a kill mid-write leaves the old file intact) |
+
+**The provided code contains a few faults.** We left them on purpose: code often arrives like
+this, from a teammate or an agent. Find them, fix them, and report each one in `REPORT.md`
+(§5.3). You may change any provided line, not only the `TODO`s; you answer for all of it.
+
+**C++ is allowed, as a port.** You may rewrite the coordinator in C++ (`rclcpp`) at any time.
+A port covers the whole package: `RobotHandle`, `Graph`, the state file and the node (one C++
+process cannot use the Python classes). It must keep the contract: package `fleet_coordinator`
+with executable `coordinator`, the launch command of §4.1, the node `/coordinator`, the topics
+`/coordinator/heartbeat` and `/coordinator/commands`, and the design brief below (or your argued
+changes to it). The faults are in the provided code, so a port must deal with them too: report
+each one you found (§5.3), whether you found it in the Python code, while porting, or in your
+C++. We grade what is on `main`: the Python coordinator or the C++ port, not both. Porting is
+extra work and earns no extra points by itself.
+
+**Design brief.** These decisions are your starting point. We chose them to be simple and safe,
+not fast. Get a working system on them first; then **improve them**, especially for throughput.
+Every change you make must stay safe (no collisions, no deadlock), and `DESIGN.md` must say what
+you changed, why, and what your evidence shows it gained.
+
+1. **One node that never blocks.** The coordinator is one node on a single-threaded executor. No
+   callback ever waits: every robot call is sent asynchronously, and its answer arrives in a
+   callback that only updates the plan.
+2. **A decision loop.** A timer (`_tick`) looks at the plan and sends each idle robot at most one
+   request (`step`). Answers update the plan; the next tick sends the next request.
+3. **Traffic by node reservation.** A robot holds the node it stands on. Before it leaves, it
+   reserves every node of its path at once; the nodes behind it are freed as `navigate` feedback
+   shows it has passed them. No node is ever held by two robots. The map checker proves this
+   safe (`scenarios/README.md`, "Map rules"). It is also slow: a robot holds its whole route, so
+   others wait even for parts it will not reach for a long time. This is the obvious place to
+   gain throughput.
+4. **Jobs.** An open urgent job comes before any normal one, then the nearest pickup. A robot
+   carrying a parcel delivers it first.
+5. **Failed robots.** A robot whose status has been silent for longer than `status_timeout_s`
+   (sim time) has failed. The nodes it blocks stay reserved for the rest of the run.
+6. **Restarts.** Before every command, the coordinator saves its plan to the state file. A
+   restarted coordinator reloads it, and checks it against fresh status before trusting it.
+
+### 4.3 Task 1: One robot
 
 With a single robot, deliver every job on the nominal single-robot scenario
 (`scenarios/single.yaml`). This is the wiring task: map, jobs, `navigate`, `load` and `unload`
-working end to end.
+working end to end. Expect the provided code to get in your way here.
 
-### 4.3 Task 2: The fleet
+### 4.4 Task 2: The fleet
 
 With several robots on the nominal fleet scenario (`scenarios/fleet.yaml`):
 
@@ -200,7 +256,7 @@ With several robots on the nominal fleet scenario (`scenarios/fleet.yaml`):
   be picked up.
 - **Battery.** No robot may run flat. There is one charger.
 
-### 4.4 Task 3: Things go wrong
+### 4.5 Task 3: Things go wrong
 
 Your system must keep delivering when:
 
@@ -210,7 +266,7 @@ Your system must keep delivering when:
 - the map changes mid-run (an edge closes),
 - the system starts in a different order (for example, the job board comes up late).
 
-### 4.5 Evaluation variations
+### 4.6 Evaluation variations
 
 We run your submission against scenarios you have not seen. Expect changes in: map layout, robot
 count, job rate and mix, service latency and failure rate, robot faults, coordinator kills, map
@@ -220,19 +276,22 @@ changes and startup order. **Design for robustness, not for the sample scenarios
 
 ### 5.1 `DESIGN.md` (max 2 pages + diagram)
 
-1. **Node graph.** Every node you run, which process it lives in, and every topic, service and
-   action between them (a diagram, plus a table).
-2. **Interfaces.** For each interface you defined: why a topic, service or action? Which QoS, and
-   why?
-3. **Concurrency.** What can block in each node (waiting on a robot, a service, a lock), for
-   how long, and how the node stays responsive meanwhile. Show that no node can freeze itself.
-4. **Map deadlock.** How do you guarantee robots never wait on each other in a cycle? Argue it,
-   don't just assert it.
-5. **Failures.** A table: failure → how you detect it → what you do → how long recovery takes.
-   Cover at least every case in §4.4.
-6. **State.** What state does the coordinator keep? What is lost when it dies, and how is it
-   rebuilt?
-7. **Limits.** Where does your design break? Under what load or which failure?
+This document explains **your code**. Refer to functions by name.
+
+1. **Node graph.** Every node, its process, and every topic, service and action, with the QoS of
+   each and why (a diagram, plus a table).
+2. **Callbacks.** Every callback in your coordinator: what triggers it, what it changes, and what
+   it may send. Show that nothing blocks the executor, and say what the other callbacks do while
+   one runs.
+3. **Traffic and deadlock.** How your reservations keep robots apart, and why robots never wait on
+   each other in a cycle. Argue it from your code; don't just assert it.
+4. **Failures.** A table: failure → how you detect it → what you do → how long recovery takes.
+   Cover at least every case in §4.5.
+5. **State.** What goes into the state file and when. What does a restarted coordinator trust, and
+   what does it check again?
+6. **Changes to the design brief.** Every decision of §4.2 you changed or improved: why, why it
+   is still safe, and what it gained (numbers from your evidence, before and after).
+7. **Limits.** Where does your system break? Under what load or which failure?
 
 ### 5.2 `evidence/`
 
@@ -240,7 +299,7 @@ changes and startup order. **Design for robustness, not for the sample scenarios
    one coordinator kill**. Record `/fleet/events`, `/jobs`, `/jobs/done`, every
    `/robot_*/status` and your own coordination topics. Nothing in the scenario kills the
    coordinator for you: kill it yourself during the run, for example
-   `pkill -9 -f <your coordinator executable>` in a second terminal, and note when you did.
+   `pkill -9 -f lib/fleet_coordinator/coordinator` in a second terminal, and note when you did.
 2. **`verify.py`**: a script **you write** that reads your bag and **prints numerical
    pass/fail** for: collisions (count), longest interval without progress while jobs were open
    (deadlock), jobs delivered per minute, lowest battery seen, and recovery time after each
@@ -250,22 +309,30 @@ changes and startup order. **Design for robustness, not for the sample scenarios
    **Recovery time** is how long the fleet goes without a working coordinator after a kill:
    roughly, from the old coordinator's last sign of life to the new one's first command to a
    robot. The simulator's topics do not show either moment, so your bag needs your own evidence
-   of them. How you get it is up to you. One simple way: a heartbeat topic (the kill shows as a
-   gap) and a message for each command your coordinator sends. Say what you measure and why it is
-   a fair measure of recovery.
+   of them. The provided code publishes `/coordinator/heartbeat` (a kill shows as a gap) and
+   `/coordinator/commands` (one message per command, if you call `_record` as its docstring
+   says). Use them, or your own. Say what you measure and why it is a fair measure of recovery.
 3. **`plots/`**: at minimum, jobs delivered vs time (with coordinator kills marked) and each
    robot's battery vs time.
 
-### 5.3 `REPORT.md` (max 1 page)
+### 5.3 `REPORT.md` (max 1.5 pages)
 
-1. How did you split the work between yourself and the agent? What did you verify yourself?
-2. Name **three** things the agent got wrong or that you rejected, and how you found out.
-3. What would you change with two more weeks?
+1. **Faults in the provided code.** One entry per fault you found:
+   - **Where:** file and line in the **provided** code (for example `graph.py:40`), even if you
+     ported to C++.
+   - **How found:** the symptom and the tool, log or test that showed the cause, or "by reading"
+     and what gave it away.
+   - **Cause:** why it is wrong.
+   - **Fix:** where the fix is in the code you submit (Python or C++, file and line).
+   - **Proof:** a run or check of the **submitted** version that shows it is fixed.
+2. How did you split the work between yourself and the agent? What did you verify yourself?
+3. Name **three** things the agent got wrong or that you rejected, and how you found out.
+4. What would you change with two more weeks?
 
 ### 5.4 Submission checklist
 
-- [ ] Your package(s), buildable with `colcon build`
-- [ ] `exam_launch.py` and YAML parameters
+- [ ] `fleet_coordinator`, completed, buildable with `colcon build`
+- [ ] `exam_launch.py`, and every parameter in `params/coordinator.yaml`
 - [ ] `DESIGN.md`, `REPORT.md`
 - [ ] `evidence/` (rosbag, `verify.py`, plots)
 - [ ] Your CV (PDF), including your achievements and your university study plan
@@ -287,18 +354,16 @@ CV in the form only, not in the repository: the repository is public.
 
 ## 6. Part B: Live session (60 min, agent allowed)
 
-Everyone takes Part B at the same time, on their own machine, in a fresh workspace. Three
-segments, with a clock running. Each segment starts when we announce it:
+Everyone takes Part B at the same time, on their own machine. At the start you get a repository
+with a complete coordinator, built on the same starting code as Part A, and a short brief. You
+have one hour for all of it, in any order:
 
-1. **Review (20 min).** You get a coordinator written the way an agent would write it. It builds
-   and mostly runs, but it is wrong in several ways. Find the faults, explain them, and fix what
-   you can.
-2. **Diagnosis (25 min).** A workspace that does not work end to end. Find out why using ROS 2
-   tooling.
-3. **Change request (15 min).** A new requirement is announced. Implement and verify it.
+- **Find and fix.** The coordinator is wrong in several ways. Some show in RViz, some do not.
+  Find the faults, explain them, fix what you can, and show that each fix works.
+- **One small change.** The brief asks for one new behavior. Implement it and verify it.
 
-Keep notes as you go in `NOTES.md` (a template is in the workspace): for each segment, what you
-found, what you checked and why, and how you verified the fix. At the end, hand in the
+Keep notes as you go in `NOTES.md` (a template is in the repository): for each fault or change,
+what you found, what you checked and why, and how you verified the fix. At the end, hand in the
 workspace, `NOTES.md`, and your agent transcript for Part B (export, screenshots or logs) in
 `transcripts/`. Messy is fine. If you used no agent, say so in `NOTES.md`.
 
@@ -314,13 +379,20 @@ work.
 
 A conversation in three parts:
 
-1. **Your Part A design:** your `DESIGN.md`, `REPORT.md` and your system's behavior, and system
-   design in general: interface choice, executors and callback groups, QoS, failure handling,
-   state and recovery.
+1. **Your Part A code:** walk us through it, with your `DESIGN.md` and `REPORT.md`: the faults
+   you found, and how ROS 2 runs your code: callbacks and executors, QoS, actions and services,
+   sim time, failure handling and recovery.
 2. **Your Part B work:** from your notes and transcript.
 3. **Your experience:** from your CV.
 
 Expect "why" and "what if" questions.
+
+**You open with a presentation of up to 3 minutes (required).** Show us whatever explains your
+work best: a diagram of your node graph, a plot from your evidence, a short screen recording of a
+run, or a live demo if it starts within a minute. Bring it on your own laptop; if you cannot,
+tell us in the submission form. It counts as part of the conversation about your Part A work: use
+it to point us at what you are proud of. We stop you at 3 minutes and may interrupt with
+questions.
 
 ## 8. Scoring
 
@@ -348,21 +420,21 @@ Detailed marking criteria are internal.
 
 社團的包裹機器人共用一間擁擠的工作室：單線道走廊、一扇窄門，還有唯一一座充電座。每台機器人都能自己從一個節點開到下一個節點，但沒有人告訴它們誰先走。結果機器人在走廊裡迎面卡住、在門口永遠排隊，等充電等到沒電。
 
-你的任務是打造**車隊協調系統**：負責派發工作、決定誰可以使用地圖的哪個部分，並在出狀況時讓車隊繼續運作的那些節點。
+你的任務是完成**車隊協調器**：負責派發工作、決定誰可以使用地圖的哪個部分，並在出狀況時讓車隊繼續運作的那個節點。我們會給你它的起始程式碼和主要的設計決策。剩下的由你完成，找出我們給的程式碼裡哪裡有問題，並說明整套程式怎麼運作。
 
 ## 1. 規則
 
-1. **允許使用 coding agent**（Claude Code、Copilot、Cursor、Codex，什麼都可以）。我們不是在測你會不會打 ROS 2 程式碼，而是在測你能不能**設計、驗證、除錯並說明理由**來完成一個機器人系統。
+1. **允許使用 coding agent**（Claude Code、Copilot、Cursor、Codex，什麼都可以）。我們不是在測你會不會打 ROS 2 程式碼，而是在測你是否**理解**你交出的 ROS 2 程式碼、能不能**驗證**與**除錯**它，並把它**解釋**清楚。
 2. **你要為你交出的每一行程式碼負責。** 面試時，我們會針對任何部分問「為什麼」。
 3. **繳交你在 B 部分的 agent 對話紀錄**（§6）。A 部分不需要對話紀錄：你和 agent 怎麼合作，寫在 `REPORT.md`（§5.3）。
-4. **不要修改 `fleet_sim` 或 `fleet_interfaces`。** 評分時我們會換成自己的版本。請把你的成果放在你自己的 package 裡。
-5. 環境：**ROS 2 Humble** 搭配 **Cyclone DDS**（`rmw_cyclonedds_cpp`），透過 `docker/local` 執行（見 `README.md`）。我們評分時使用相同環境。Python 或 C++ 任選。
+4. **不要修改 `fleet_sim` 或 `fleet_interfaces`。** 評分時我們會換成自己的版本。你的成果放在 `fleet_coordinator`（§4.2）中；需要的話也可以加上你自己的 package。
+5. 環境：**ROS 2 Humble** 搭配 **Cyclone DDS**（`rmw_cyclonedds_cpp`），透過 `docker/local` 執行（見 `README.md`）。我們評分時使用相同環境。起始程式碼是 Python。你可以依照 §4.2 的條件，把協調器移植到 C++。
 
 ## 2. 考試架構
 
 | 部分 | 形式 | 時間 | 比重 |
 |---|---|---|---|
-| A | 帶回家作業：系統 + 設計文件 + 佐證，與履歷一起繳交 | 2026/11/30 至 2027/01/08 23:59（台灣時間） | 35% |
+| A | 帶回家作業：完成並修正提供的協調器，附上設計文件與佐證，與履歷一起繳交 | 2026/12/07 至 2027/01/08 23:59（台灣時間） | 35% |
 | B | 現場除錯，所有人同時進行（可使用 agent） | 60 分鐘 | 30% |
 | C | 設計答辯與面試 | 25 分鐘 | 35% |
 
@@ -446,17 +518,43 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 ### 4.1 規範（你的繳交內容必須遵守）
 
-- **一個指令啟動所有東西：** `ros2 launch <your_package> exam_launch.py`。它必須 include `fleet_sim/launch/world_launch.py`，並**把 `scenario` 參數轉傳**給它（預設值：提供的 nominal 情境）。我們會用這種方式，以我們自己的隱藏情境啟動你的系統。
+- **一個指令啟動所有東西：** `ros2 launch fleet_coordinator exam_launch.py`。它必須 include `fleet_sim/launch/world_launch.py`，並**把 `scenario` 參數轉傳**給它（預設值：提供的 nominal 情境）。提供的 launch 檔已經這樣做，請保持如此。我們會用這種方式，以我們自己的隱藏情境啟動你的系統。
 - 協調器以名為 **`/coordinator`** 的節點執行，並且在**獨立的 process** 中。評分期間**我們會在任意時間點 kill 這個 process（SIGKILL）。** 你的系統必須自行恢復。
 - **檔案在 kill 之後仍然存在。** 重新啟動的協調器跑在同一台機器上，所以被 kill 的那個 process 寫下的檔案（例如在 `/tmp` 底下）都還在。每一次評分執行都從全新的 container 開始，所以不會有任何東西從上一次執行留到下一次。在你自己的機器上，之前執行留下的檔案則會一直存在。
 - 地圖、機器人名稱或機器人數量**一律不得寫死**。請從 `/map_graph` 讀取。
-- 所有可調參數都放在實際會被載入的 YAML 檔中。
+- 所有可調參數都放在實際會被載入的 YAML 檔中。我們會比對你節點的參數（`ros2 param dump`）和你的 YAML 檔來檢查。
 
-### 4.2 任務 1：一台機器人
+### 4.2 你的起點：`fleet_coordinator`
 
-在單機器人的 nominal 情境（`scenarios/single.yaml`）中，只用一台機器人送達所有工作。這是串接任務：讓地圖、工作、`navigate`、`load` 與 `unload` 從頭到尾跑通。
+`src/fleet_coordinator` 是協調器的起始程式碼。它能建置、能啟動，但還不會送任何貨。它提供：
 
-### 4.3 任務 2：車隊
+| 檔案 | 內容 |
+|---|---|
+| `launch/exam_launch.py` | 那一個指令：啟動世界，以及在獨立 process 中執行、被 kill 後會重新啟動的協調器 |
+| `params/coordinator.yaml` | 協調器的參數，由 launch 檔載入 |
+| `fleet_coordinator/robot.py` | `RobotHandle`：一台機器人的 status 與 odom，以及它的 `navigate`、`load`、`unload` 呼叫 |
+| `fleet_coordinator/coordinator.py` | 節點本體：地圖、工作、預約紀錄、決策迴圈、給佐證用的 heartbeat 與指令紀錄、狀態檔。`TODO` 是你的部分 |
+| `fleet_coordinator/graph.py` | 把地圖表示成圖，提供避開被封鎖節點的最短路徑 |
+| `fleet_coordinator/state.py` | 安全地寫入與讀取狀態檔（寫到一半被 kill，舊檔案仍然完整） |
+
+**提供的程式碼裡有幾個錯誤。** 這是我們故意留的：程式碼常常就是這樣來到你手上，不管是來自隊友還是 agent。找出它們、修好它們，並在 `REPORT.md`（§5.3）中逐一說明。你可以修改任何一行提供的程式碼，不只是 `TODO`；每一行都由你負責。
+
+**可以使用 C++，但要以移植的方式。** 你可以在任何時候把協調器改寫成 C++（`rclcpp`）。移植要涵蓋整個 package：`RobotHandle`、`Graph`、狀態檔與節點本體（一個 C++ process 無法使用 Python 的 class）。移植版必須維持規範：package 名稱 `fleet_coordinator`、執行檔 `coordinator`、§4.1 的啟動指令、節點 `/coordinator`、`/coordinator/heartbeat` 與 `/coordinator/commands` 這兩個 topic，以及下方的設計說明（或你論證過的更動）。錯誤藏在提供的程式碼裡，所以移植時也必須處理它們：你找到的每一個都要寫進報告（§5.3），不論是在 Python 程式碼中、移植過程中，還是在你的 C++ 裡找到的。我們評分 `main` 上的版本：Python 協調器或 C++ 移植版擇一，不會兩個都評。移植是額外的工作，本身不會加分。
+
+**設計說明。** 以下決策是你的起點。我們選它們是因為簡單、安全，而不是因為快。先在它們上面做出能動的系統；接著**改進它們**，特別是吞吐量。你做的每個改動都必須維持安全（不碰撞、不死結），並在 `DESIGN.md` 說明你改了什麼、為什麼，以及你的佐證顯示它帶來了多少改善。
+
+1. **一個永不阻塞的節點。** 協調器是一個跑在 single-threaded executor 上的節點。任何 callback 都不會等待：每個對機器人的呼叫都以非同步方式送出，回應會在一個只負責更新計畫的 callback 中抵達。
+2. **決策迴圈。** 一個 timer（`_tick`）檢視計畫，並對每台閒置的機器人最多送出一個請求（`step`）。回應會更新計畫；下一次 tick 再送出下一個請求。
+3. **以節點預約管理交通。** 機器人占有它所站的節點。出發前，它一次預約路徑上的所有節點；`navigate` 的 feedback 顯示它已經通過的節點會被釋放。任何節點都不會同時被兩台機器人占有。地圖檢查器證明了這套方式是安全的（`scenarios/README.md` 的「Map rules」）。但它也很慢：機器人占著整條路線，其他機器人連它很久之後才會走到的路段都得等。這是提升吞吐量最明顯的地方。
+4. **工作。** 尚未處理的緊急工作優先於任何一般工作，其次選最近的取件點。已經載著包裹的機器人先把它送完。
+5. **故障的機器人。** status 沉默超過 `status_timeout_s`（模擬時間）的機器人視為故障。它擋住的節點在這次執行剩下的時間裡都保持預約。
+6. **重新啟動。** 每送出一個指令之前，協調器都會把計畫存進狀態檔。重新啟動的協調器會重新載入它，並在信任它之前先用最新的 status 核對。
+
+### 4.3 任務 1：一台機器人
+
+在單機器人的 nominal 情境（`scenarios/single.yaml`）中，只用一台機器人送達所有工作。這是串接任務：讓地圖、工作、`navigate`、`load` 與 `unload` 從頭到尾跑通。在這一步，提供的程式碼可能就會出問題。
+
+### 4.4 任務 2：車隊
 
 在多台機器人的 nominal 車隊情境（`scenarios/fleet.yaml`）中：
 
@@ -466,7 +564,7 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 - **緊急工作優先。** 機器人接新工作時，只要有尚未處理的緊急工作，就要優先於任何一般工作。已經載著包裹的機器人先把它送完。我們會量測緊急工作等待被取件的時間。
 - **電池。** 任何機器人都不能沒電。充電座只有一座。
 
-### 4.4 任務 3：出狀況時
+### 4.5 任務 3：出狀況時
 
 在以下情況下，你的系統必須持續送貨：
 
@@ -476,7 +574,7 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 - 地圖在執行途中改變（某條邊被封閉），
 - 系統以不同順序啟動（例如工作看板較晚啟動）。
 
-### 4.5 評分時的變化
+### 4.6 評分時的變化
 
 我們會用你沒看過的情境執行你的作品。預期會有以下變化：地圖配置、機器人數量、工作產生頻率與組成、服務延遲與失敗率、機器人故障、協調器被 kill、地圖變更以及啟動順序。**請針對穩健性設計，而不是針對範例情境。**
 
@@ -484,32 +582,40 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 ### 5.1 `DESIGN.md`（最多 2 頁 + 圖）
 
-1. **節點圖。** 你執行的每個節點、它位於哪個 process，以及節點之間的每個 topic、service 與 action（一張圖加一張表）。
-2. **介面。** 你定義的每個介面：為什麼用 topic、service 還是 action？用哪種 QoS，為什麼？
-3. **並行。** 每個節點中有哪些地方可能阻塞（等待機器人、service、lock）、會阻塞多久，以及這段期間節點如何保持回應。證明沒有任何節點會把自己卡死。
-4. **地圖死結。** 你如何保證機器人永遠不會彼此循環等待？請論證，不要只是斷言。
-5. **故障。** 一張表：故障 → 如何偵測 → 如何處理 → 恢復需要多久。至少涵蓋 §4.4 中的每一種情況。
-6. **狀態。** 協調器保存了哪些狀態？它掛掉時會遺失什麼，又如何重建？
-7. **極限。** 你的設計在哪裡會失效？在什麼負載或哪種故障下？
+這份文件說明**你的程式碼**。提到程式時請寫出函式名稱。
+
+1. **節點圖。** 每個節點、它所在的 process，以及每個 topic、service 與 action，加上各自的 QoS 與理由（一張圖加一張表）。
+2. **Callback。** 你協調器中的每個 callback：什麼會觸發它、它改變什麼、它可能送出什麼。證明沒有任何東西會阻塞 executor，並說明一個 callback 執行時其他 callback 的情況。
+3. **交通與死結。** 你的預約如何讓機器人彼此保持距離，以及為什麼機器人永遠不會彼此循環等待。請從你的程式碼論證，不要只是斷言。
+4. **故障。** 一張表：故障 → 如何偵測 → 如何處理 → 恢復需要多久。至少涵蓋 §4.5 中的每一種情況。
+5. **狀態。** 狀態檔裡存了什麼、什麼時候寫入。重新啟動的協調器信任哪些資訊，又會重新檢查哪些？
+6. **對設計說明的更動。** 你改動或改進了 §4.2 的哪些決策：為什麼、為什麼仍然安全，以及帶來了多少改善（用你佐證中改動前後的數字）。
+7. **極限。** 你的系統在哪裡會失效？在什麼負載或哪種故障下？
 
 ### 5.2 `evidence/`
 
-1. **`rosbag/`**：一次完整 nominal 車隊執行的 rosbag2 錄製檔，其中**至少包含一次協調器被 kill**。錄製 `/fleet/events`、`/jobs`、`/jobs/done`、每個 `/robot_*/status` 以及你自己的協調用 topic。情境檔不會幫你 kill 協調器：請在執行期間自己 kill 它，例如在另一個 terminal 執行 `pkill -9 -f <你的協調器執行檔名稱>`，並記下 kill 的時間。
+1. **`rosbag/`**：一次完整 nominal 車隊執行的 rosbag2 錄製檔，其中**至少包含一次協調器被 kill**。錄製 `/fleet/events`、`/jobs`、`/jobs/done`、每個 `/robot_*/status` 以及你自己的協調用 topic。情境檔不會幫你 kill 協調器：請在執行期間自己 kill 它，例如在另一個 terminal 執行 `pkill -9 -f lib/fleet_coordinator/coordinator`，並記下 kill 的時間。
 2. **`verify.py`**：**由你自己撰寫**的程式，讀取你的 bag，並針對以下項目**印出數值化的 pass/fail**：碰撞（次數）、有未完成工作時最長的無進展時間（死結）、每分鐘送達的工作數、觀察到的最低電量，以及每次協調器被 kill 後的恢復時間。只有圖不算佐證。它怎麼寫、pass/fail 的門檻設在哪裡，都由你決定；請說明門檻為什麼合理。**進展**指一次成功的 `load` 或 `unload`。
 
-   **恢復時間**是協調器被 kill 後，車隊沒有可用協調器的時間：大致是從舊協調器最後一次有反應，到新協調器第一次對機器人下指令。模擬器的 topic 看不到這兩個時間點，所以你的 bag 裡需要有你自己的佐證。怎麼做由你決定。一個簡單的做法：一個 heartbeat topic（kill 會顯示成一段空白），加上協調器每下一個指令就發一則訊息。請說明你量的是什麼，以及為什麼它能公平地代表恢復時間。
+   **恢復時間**是協調器被 kill 後，車隊沒有可用協調器的時間：大致是從舊協調器最後一次有反應，到新協調器第一次對機器人下指令。模擬器的 topic 看不到這兩個時間點，所以你的 bag 裡需要有你自己的佐證。提供的程式碼會發布 `/coordinator/heartbeat`（kill 會顯示成一段空白）與 `/coordinator/commands`（只要你照 `_record` 的 docstring 呼叫它，每個指令就有一則訊息）。可以使用它們，也可以用你自己的。請說明你量的是什麼，以及為什麼它能公平地代表恢復時間。
 3. **`plots/`**：至少要有送達工作數對時間的圖（標出協調器被 kill 的時間點），以及每台機器人電量對時間的圖。
 
-### 5.3 `REPORT.md`（最多 1 頁）
+### 5.3 `REPORT.md`（最多 1.5 頁）
 
-1. 你和 agent 之間如何分工？哪些部分是你自己驗證的？
-2. 列出 agent 做錯或被你否決的**三件**事，以及你是怎麼發現的。
-3. 如果再多兩週，你會改什麼？
+1. **提供的程式碼中的錯誤。** 你找到的每一個錯誤各寫一項：
+   - **位置：** 在**提供的**程式碼中的檔案與行號（例如 `graph.py:40`），即使你已經移植到 C++ 也一樣。
+   - **怎麼找到：** 症狀，以及讓你找到原因的工具、log 或測試；或寫「讀程式碼發現」並說明是什麼露出了破綻。
+   - **原因：** 為什麼它是錯的。
+   - **修正：** 修正在你繳交的程式碼中的位置（Python 或 C++，檔案與行號）。
+   - **證明：** 一次對**繳交版本**的執行或檢查，顯示它已經修好。
+2. 你和 agent 之間如何分工？哪些部分是你自己驗證的？
+3. 列出 agent 做錯或被你否決的**三件**事，以及你是怎麼發現的。
+4. 如果再多兩週，你會改什麼？
 
 ### 5.4 繳交檢查清單
 
-- [ ] 你的 package，可用 `colcon build` 建置
-- [ ] `exam_launch.py` 與 YAML 參數檔
+- [ ] 完成的 `fleet_coordinator`，可用 `colcon build` 建置
+- [ ] `exam_launch.py`，以及寫在 `params/coordinator.yaml` 中的所有參數
 - [ ] `DESIGN.md`、`REPORT.md`
 - [ ] `evidence/`（rosbag、`verify.py`、圖表）
 - [ ] 你的履歷（PDF），包含優秀表現與大學讀書計畫
@@ -525,13 +631,12 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 ## 6. B 部分：現場考試（60 分鐘，可使用 agent）
 
-所有人同時進行，在自己的電腦上使用一個全新的 workspace。共三段，全程計時，每一段在我們宣布時開始：
+所有人同時進行，在自己的電腦上作答。開始時你會拿到一個 repository，裡面有一個完整的協調器（建立在和 A 部分相同的起始程式碼上）以及一份簡短說明。整整一小時，順序自己安排：
 
-1. **審查（20 分鐘）。** 你會拿到一個以 agent 風格寫成的協調器。它能建置、大致能跑，但有好幾處是錯的。找出問題、解釋它們，並盡量修好。
-2. **診斷（25 分鐘）。** 一個無法從頭到尾跑通的 workspace。使用 ROS 2 工具找出原因。
-3. **需求變更（15 分鐘）。** 會公布一項新需求。實作並驗證它。
+- **找出並修正。** 這個協調器有好幾處是錯的。有些在 RViz 裡看得到，有些看不到。找出問題、解釋它們、盡量修好，並證明每個修正有效。
+- **一個小改動。** 說明中會要求一項新功能。實作它並驗證它。
 
-過程中請在 `NOTES.md` 做筆記（workspace 裡有範本）：每一段你發現了什麼、檢查了什麼、為什麼檢查，以及你怎麼驗證修正。結束時繳交 workspace、`NOTES.md`，以及你在 B 部分的 agent 對話紀錄（匯出檔、截圖或 log），放在 `transcripts/`。亂一點沒關係。如果你沒有使用 agent，請在 `NOTES.md` 中說明。
+過程中請在 `NOTES.md` 做筆記（repository 裡有範本）：每個問題或改動，你發現了什麼、檢查了什麼、為什麼檢查，以及你怎麼驗證修正。結束時繳交 workspace、`NOTES.md`，以及你在 B 部分的 agent 對話紀錄（匯出檔、截圖或 log），放在 `transcripts/`。亂一點沒關係。如果你沒有使用 agent，請在 `NOTES.md` 中說明。
 
 **沒有 agent 帳號？** 你不需要付費帳號。如果你沒有帳號，或只有免費方案、可能在這一小時內用完額度，請在繳交表單（§5.5）中說明：B 部分會由社團成員借你他們的 agent 帳號。不使用 agent 不會扣分。
 
@@ -541,11 +646,13 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 對談分三部分：
 
-1. **你在 A 部分的設計：** 你的 `DESIGN.md`、`REPORT.md` 與系統的實際表現，以及一般系統設計：介面選擇、executor 與 callback group、QoS、故障處理、狀態與恢復。
+1. **你在 A 部分的程式碼：** 帶我們看過一遍，搭配你的 `DESIGN.md` 與 `REPORT.md`：你找到的錯誤，以及 ROS 2 如何執行你的程式碼：callback 與 executor、QoS、action 與 service、模擬時間、故障處理與恢復。
 2. **你在 B 部分的過程：** 根據你的筆記與對話紀錄。
 3. **你的經歷：** 根據你的履歷。
 
 預期會有「為什麼」和「如果……會怎樣」的問題。
+
+**開場請你先用最多 3 分鐘展示（必要）。** 用最能說明你成果的方式：節點架構圖、佐證裡的圖表、一段執行的螢幕錄影，或一分鐘內能啟動的現場 demo。請用自己的筆電；如果沒辦法，請在繳交表單中說明。這段展示算在 A 部分的對談裡：用它帶我們看你最得意的部分。滿 3 分鐘我們會請你停下，過程中也可能打斷提問。
 
 ## 8. 評分
 
