@@ -210,7 +210,10 @@ A port covers the whole package: `RobotHandle`, `Graph`, the state file and the 
 process cannot use the Python classes). It must keep the contract: package `fleet_coordinator`
 with executable `coordinator`, the launch command of §4.1, the node `/coordinator`, the topics
 `/coordinator/heartbeat` and `/coordinator/commands`, and the design brief below (or your argued
-changes to it). The faults are in the provided code, so a port must deal with them too: report
+changes to it). The port replaces the Python package in place (same folder and name; two
+packages with one name do not build). Keep `launch/exam_launch.py` and `params/`, and install
+them, with the `coordinator` executable, from your `CMakeLists.txt`. The faults are in the
+provided code, so a port must deal with them too: report
 each one you found (§5.3), whether you found it in the Python code, while porting, or in your
 C++. We grade what is on `main`: the Python coordinator or the C++ port, not both. Porting is
 extra work and earns no extra points by itself.
@@ -539,7 +542,7 @@ B、C 部分在 2027/01/16 進行：下午 B 部分，晚上 C 部分。面試�
 
 **提供的程式碼裡有幾個錯誤。** 這是我們故意留的：程式碼常常就是這樣來到你手上，不管是來自隊友還是 agent。找出它們、修好它們，並在 `REPORT.md`（§5.3）中逐一說明。你可以修改任何一行提供的程式碼，不只是 `TODO`；每一行都由你負責。
 
-**可以使用 C++，但要以移植的方式。** 你可以在任何時候把協調器改寫成 C++（`rclcpp`）。移植要涵蓋整個 package：`RobotHandle`、`Graph`、狀態檔與節點本體（一個 C++ process 無法使用 Python 的 class）。移植版必須維持規範：package 名稱 `fleet_coordinator`、執行檔 `coordinator`、§4.1 的啟動指令、節點 `/coordinator`、`/coordinator/heartbeat` 與 `/coordinator/commands` 這兩個 topic，以及下方的設計說明（或你論證過的更動）。錯誤藏在提供的程式碼裡，所以移植時也必須處理它們：你找到的每一個都要寫進報告（§5.3），不論是在 Python 程式碼中、移植過程中，還是在你的 C++ 裡找到的。我們評分 `main` 上的版本：Python 協調器或 C++ 移植版擇一，不會兩個都評。移植是額外的工作，本身不會加分。
+**可以使用 C++，但要以移植的方式。** 你可以在任何時候把協調器改寫成 C++（`rclcpp`）。移植要涵蓋整個 package：`RobotHandle`、`Graph`、狀態檔與節點本體（一個 C++ process 無法使用 Python 的 class）。移植版必須維持規範：package 名稱 `fleet_coordinator`、執行檔 `coordinator`、§4.1 的啟動指令、節點 `/coordinator`、`/coordinator/heartbeat` 與 `/coordinator/commands` 這兩個 topic，以及下方的設計說明（或你論證過的更動）。移植版要直接取代原本的 Python package（同一個資料夾、同一個名稱；兩個同名的 package 無法建置）。保留 `launch/exam_launch.py` 與 `params/`，並在你的 `CMakeLists.txt` 中把它們和 `coordinator` 執行檔一起安裝。錯誤藏在提供的程式碼裡，所以移植時也必須處理它們：你找到的每一個都要寫進報告（§5.3），不論是在 Python 程式碼中、移植過程中，還是在你的 C++ 裡找到的。我們評分 `main` 上的版本：Python 協調器或 C++ 移植版擇一，不會兩個都評。移植是額外的工作，本身不會加分。
 
 **設計說明。** 以下決策是你的起點。我們選它們是因為簡單、安全，而不是因為快。先在它們上面做出能動的系統；接著**改進它們**，特別是吞吐量。你做的每個改動都必須維持安全（不碰撞、不死結），並在 `DESIGN.md` 說明你改了什麼、為什麼，以及你的佐證顯示它帶來了多少改善。
 
